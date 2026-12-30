@@ -1,0 +1,16 @@
+{
+  "name": "Wykrywacz GPS – Mapy & LiDAR",
+  "short_name": "WykrywaczGPS",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#1a241b",
+  "theme_color": "#2f4431",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/854/854878.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
