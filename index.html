@@ -25,12 +25,38 @@
       background: var(--bg); color: var(--text); overflow: hidden;
       display: flex; flex-direction: column;
     }
+
+    /* Baner na górze */
+    .top-banner {
+      position: relative;
+      height: 64px;
+      width: 100%;
+      flex-shrink: 0;
+      overflow: hidden;
+      border-bottom: 1px solid var(--border);
+      background: #0f150f;
+    }
+    .top-banner img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center 58%;
+      display: block;
+    }
+    .top-banner::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(10,15,11,0.18) 0%, rgba(10,15,11,0.55) 100%);
+      pointer-events: none;
+    }
+
     header {
       background: var(--surface); border-bottom: 1px solid var(--border);
-      padding: 10px 14px; display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 14px; display: flex; justify-content: space-between; align-items: center;
       z-index: 1000; flex-shrink: 0; gap: 8px;
     }
-    header h1 { margin: 0; font-size: 16px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+    header h1 { margin: 0; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
     .badges { display: flex; gap: 6px; align-items: center; }
     .badge {
       font-size: 11px; padding: 3px 8px; border-radius: 12px;
@@ -129,6 +155,10 @@
   </style>
 </head>
 <body>
+
+  <div class="top-banner" aria-hidden="true">
+    <img src="./banner.jpg" alt="Metalhunt" />
+  </div>
 
   <header>
     <h1>🧭 Metalhunt</h1>
@@ -513,7 +543,6 @@
     }
     renderFinds();
 
-    // --- KOPIA ZAPASOWA JSON ---
     function updateBackupStats() {
       document.getElementById('backupFindsCount').textContent = finds.length;
       document.getElementById('backupTracksCount').textContent = savedTracks.length;
