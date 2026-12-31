@@ -1,5 +1,4 @@
-
-const CACHE_NAME = 'metalhunt-v4';
+const CACHE_NAME = 'metalhunt-v5';
 
 self.addEventListener('install', () => {
   self.skipWaiting();
