@@ -60,13 +60,22 @@
       position: absolute; top: 10px; right: 10px; z-index: 900;
       background: rgba(20, 28, 21, 0.92); backdrop-filter: blur(6px);
       border: 1px solid var(--border); border-radius: 10px;
-      padding: 8px 10px; width: 184px; font-size: 12px;
+      padding: 8px 10px; width: 192px; font-size: 12px;
     }
     .lidar-panel label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; font-weight: 600; }
     .lidar-panel input[type="range"] { width: 100%; accent-color: var(--accent); margin: 4px 0; }
     .map-select {
       width: 100%; margin-top: 6px; padding: 4px; background: var(--surface-light);
       color: var(--text); border: 1px solid var(--border); border-radius: 6px; font-size: 12px;
+    }
+    .wms-diag {
+      margin-top: 6px;
+      padding-top: 5px;
+      border-top: 1px solid rgba(49, 68, 51, 0.8);
+      font-size: 10px;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      line-height: 1.35;
     }
 
     .fab-group {
@@ -222,6 +231,7 @@
           <option value="topo">Topograficzna</option>
           <option value="orto">Ortofotomapa (Geoportal)</option>
         </select>
+        <div id="wmsDiag" class="wms-diag">WMS err: BDL 0 | EGiB 0</div>
       </div>
 
       <div class="fab-group">
@@ -368,20 +378,47 @@
       layers: 'Raster', format: 'image/png', transparent: true, opacity: 0.55, attribution: '© Geoportal LiDAR'
     }).addTo(map);
 
-    const bdlLayer = L.tileLayer.wms('https://mapserver.bdl.lasy.gov.pl/ArcGIS/services/WMS_BDL/mapserver/WMSServer', {
-      layers: 'Oddziały PGL LP',
+    const bdlLayer = L.tileLayer.wms('https://mapserver.bdl.lasy.gov.pl/arcgis/services/WMS_BDL_mapa_drzewostanow/MapServer/WMSServer', {
+      layers: '0',
       format: 'image/png',
       transparent: true,
-      opacity: 0.65,
+      version: '1.3.0',
+      crs: L.CRS.EPSG3857,
+      opacity: 0.7,
       attribution: '© BDL Lasy Państwowe'
     });
 
-    const parcelsLayer = L.tileLayer.wms('https://integracja.gugik.gov.pl/cgi-bin/KrajowaIntegracjaEwidencjiGruntow', {
+    const parcelsLayer = L.tileLayer.wms('https://integracja.gugik.gov.pl/cgi-bin/KrajowaIntegracjaEwidencjiGruntow/wss/service/pub/guest/G2_GO_WMS/MapServer/WMSServer', {
       layers: 'dzialki,numery_dzialek',
       format: 'image/png',
       transparent: true,
-      opacity: 0.75,
+      version: '1.3.0',
+      crs: L.CRS.EPSG3857,
+      opacity: 0.85,
       attribution: '© Geoportal EGiB'
+    });
+
+    // Test i licznik błędów kafelków WMS
+    let bdlErrors = 0;
+    let parcelsErrors = 0;
+    const wmsDiag = document.getElementById('wmsDiag');
+
+    function updateWmsDiag() {
+      if (wmsDiag) {
+        wmsDiag.textContent = `WMS err: BDL ${bdlErrors} | EGiB ${parcelsErrors}`;
+      }
+    }
+
+    bdlLayer.on('tileerror', () => {
+      bdlErrors++;
+      updateWmsDiag();
+      console.warn('BDL tileerror #' + bdlErrors);
+    });
+
+    parcelsLayer.on('tileerror', () => {
+      parcelsErrors++;
+      updateWmsDiag();
+      console.warn('EGiB tileerror #' + parcelsErrors);
     });
 
     const findMarkers = L.layerGroup().addTo(map);
