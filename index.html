@@ -26,10 +26,10 @@
       display: flex; flex-direction: column;
     }
 
-    /* Wyższy baner na samej górze (bez starego header) */
+    /* Wyższy baner na samej górze */
     .top-banner {
       position: relative;
-      height: 88px;
+      height: 112px;
       width: 100%;
       flex-shrink: 0;
       overflow: hidden;
@@ -40,14 +40,14 @@
       width: 100%;
       height: 100%;
       object-fit: cover;
-      object-position: center 52%;
+      object-position: center 50%;
       display: block;
     }
     .top-banner::after {
       content: "";
       position: absolute;
       inset: 0;
-      background: linear-gradient(180deg, rgba(10,15,11,0.12) 0%, rgba(10,15,11,0.45) 100%);
+      background: linear-gradient(180deg, rgba(10,15,11,0.10) 0%, rgba(10,15,11,0.42) 100%);
       pointer-events: none;
     }
 
@@ -117,6 +117,14 @@
     .find-info { flex: 1; min-width: 0; }
     .find-info h4 { margin: 0 0 3px; font-size: 14px; }
     .find-info p { margin: 0; font-size: 12px; color: var(--muted); }
+    .find-coords {
+      margin-top: 4px !important;
+      color: #c6e09e !important;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px !important;
+      word-break: break-word;
+    }
+    .find-actions { display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
 
     .track-item {
       display: flex; justify-content: space-between; align-items: center;
@@ -125,6 +133,30 @@
     .track-item small { color: var(--muted); display: block; font-size: 11px; }
 
     .hint { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 6px 0 0; }
+
+    /* Dymek pinezki ze zdjęciem na mapie */
+    .leaflet-popup-content-wrapper {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .leaflet-popup-tip { background: var(--surface); }
+    .find-popup { min-width: 170px; max-width: 220px; font-size: 12px; line-height: 1.35; }
+    .find-popup img {
+      width: 100%;
+      max-height: 145px;
+      object-fit: cover;
+      border-radius: 6px;
+      margin: 6px 0;
+      display: block;
+    }
+    .find-popup .dms {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: #c6e09e;
+      margin-top: 4px;
+    }
 
     /* Pasek statusów tuż nad dolnymi przyciskami */
     .bottom-dock {
@@ -302,15 +334,15 @@
     window.addEventListener('offline', updateNetStatus);
     updateNetStatus();
 
+    function switchTab(tabId) {
+      document.querySelectorAll('nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === tabId));
+      document.querySelectorAll('.tab-view').forEach(v => v.classList.toggle('active', v.id === tabId));
+      if (tabId === 'tab-map') setTimeout(() => map.invalidateSize(), 100);
+      if (tabId === 'tab-backup') updateBackupStats();
+    }
+
     document.querySelectorAll('nav button').forEach(btn => {
-      btn.addEventListener('click', () => {
-        document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
-        document.querySelectorAll('.tab-view').forEach(v => v.classList.remove('active'));
-        btn.classList.add('active');
-        document.getElementById(btn.dataset.tab).classList.add('active');
-        if (btn.dataset.tab === 'tab-map') setTimeout(() => map.invalidateSize(), 100);
-        if (btn.dataset.tab === 'tab-backup') updateBackupStats();
-      });
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
     const map = L.map('map').setView([53.27, 16.47], 11);
@@ -437,6 +469,30 @@
 
     let finds = JSON.parse(localStorage.getItem('mh_finds') || '[]');
     const findMarkers = L.layerGroup().addTo(map);
+    const markerById = new Map();
+
+    function formatDMS(lat, lng) {
+      const toPart = (val, posDir, negDir) => {
+        const num = Number(val);
+        if (!Number.isFinite(num)) return '—';
+        const dir = num >= 0 ? posDir : negDir;
+        const abs = Math.abs(num);
+        const deg = Math.floor(abs);
+        const minFloat = (abs - deg) * 60;
+        const min = Math.floor(minFloat);
+        const sec = ((minFloat - min) * 60).toFixed(1);
+        return `${deg}°${String(min).padStart(2, '0')}'${String(sec).padStart(4, '0')}"${dir}`;
+      };
+      return `${toPart(lat, 'N', 'S')} ${toPart(lng, 'E', 'W')}`;
+    }
+
+    function escapeHtml(value) {
+      return String(value || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
 
     function compressImage(file, cb) {
       const reader = new FileReader();
@@ -512,6 +568,17 @@
       });
     });
 
+    function openFindOnMap(id) {
+      const target = finds.find(f => f.id === id);
+      if (!target) return;
+      switchTab('tab-map');
+      setTimeout(() => {
+        map.setView([target.lat, target.lng], Math.max(map.getZoom(), 16));
+        const marker = markerById.get(id);
+        if (marker) marker.openPopup();
+      }, 140);
+    }
+
     function deleteFind(id) {
       const target = finds.find(f => f.id === id);
       const label = target ? target.title : 'to znalezisko';
@@ -526,26 +593,48 @@
     function renderFinds() {
       document.getElementById('findsCount').textContent = finds.length;
       findMarkers.clearLayers();
+      markerById.clear();
+
       const list = document.getElementById('findsList');
       if (!finds.length) {
         list.innerHTML = '<p style="color:var(--muted);font-size:13px;">Brak zapisanych znalezisk.</p>';
         return;
       }
+
       list.innerHTML = finds.map(f => {
-        const safeTitle = String(f.title || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        const safeNote = String(f.note || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-        L.marker([f.lat, f.lng])
-          .bindPopup(`<strong>${safeTitle}</strong><br>${f.cat}<br>${f.photo ? `<img src="${f.photo}" style="width:140px;margin-top:4px;border-radius:4px;">` : ''}`)
+        const safeTitle = escapeHtml(f.title);
+        const safeNote = escapeHtml(f.note);
+        const safeCat = escapeHtml(f.cat);
+        const safeDate = escapeHtml(f.date);
+        const dms = formatDMS(f.lat, f.lng);
+        const safeDms = escapeHtml(dms);
+
+        const popupHtml = `
+          <div class="find-popup">
+            <strong>${safeTitle}</strong><br>
+            <span style="color:var(--muted);">${safeCat} • ${safeDate}</span>
+            ${f.photo ? `<img src="${f.photo}" alt="${safeTitle}" />` : ''}
+            ${safeNote ? `<div>${safeNote}</div>` : ''}
+            <div class="dms">GPS: ${safeDms}</div>
+          </div>`;
+
+        const marker = L.marker([f.lat, f.lng])
+          .bindPopup(popupHtml, { maxWidth: 240 })
           .addTo(findMarkers);
+        markerById.set(f.id, marker);
 
         return `<div class="find-item">
-          ${f.photo ? `<img src="${f.photo}" />` : `<div style="width:64px;height:64px;background:var(--bg);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:24px;">📍</div>`}
+          ${f.photo ? `<img src="${f.photo}" alt="${safeTitle}" />` : `<div style="width:64px;height:64px;background:var(--bg);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:24px;flex-shrink:0;">📍</div>`}
           <div class="find-info">
             <h4>${safeTitle}</h4>
-            <p>${f.cat} • ${f.date}</p>
-            <p>${safeNote}</p>
+            <p>${safeCat} • ${safeDate}</p>
+            ${safeNote ? `<p>${safeNote}</p>` : ''}
+            <p class="find-coords">GPS: ${safeDms}</p>
           </div>
-          <button class="btn btn-danger" style="flex:0;padding:7px 10px;font-size:12px;" onclick="deleteFind(${f.id})">Usuń</button>
+          <div class="find-actions">
+            <button class="btn" style="padding:6px 10px;font-size:12px;" onclick="openFindOnMap(${f.id})">Mapa</button>
+            <button class="btn btn-danger" style="padding:6px 10px;font-size:12px;" onclick="deleteFind(${f.id})">Usuń</button>
+          </div>
         </div>`;
       }).join('');
     }
