@@ -58,11 +58,11 @@
 
     .lidar-panel {
       position: absolute; top: 10px; right: 10px; z-index: 900;
-      background: rgba(20, 28, 21, 0.9); backdrop-filter: blur(6px);
+      background: rgba(20, 28, 21, 0.92); backdrop-filter: blur(6px);
       border: 1px solid var(--border); border-radius: 10px;
-      padding: 8px 10px; width: 170px; font-size: 12px;
+      padding: 8px 10px; width: 184px; font-size: 12px;
     }
-    .lidar-panel label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; font-weight: 600; }
+    .lidar-panel label { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; font-weight: 600; }
     .lidar-panel input[type="range"] { width: 100%; accent-color: var(--accent); margin: 4px 0; }
     .map-select {
       width: 100%; margin-top: 6px; padding: 4px; background: var(--surface-light);
@@ -207,6 +207,14 @@
         <label>
           <span>🏔️ LiDAR (NMT)</span>
           <input type="checkbox" id="lidarToggle" checked />
+        </label>
+        <label style="margin-top:6px;">
+          <span>🌲 Oddziały (BDL)</span>
+          <input type="checkbox" id="bdlToggle" />
+        </label>
+        <label>
+          <span>📐 Działki (EGiB)</span>
+          <input type="checkbox" id="parcelsToggle" />
         </label>
         <input type="range" id="lidarOpacity" min="0" max="1" step="0.05" value="0.55" />
         <select id="baseLayerSelect" class="map-select">
@@ -360,16 +368,53 @@
       layers: 'Raster', format: 'image/png', transparent: true, opacity: 0.55, attribution: '© Geoportal LiDAR'
     }).addTo(map);
 
+    const bdlLayer = L.tileLayer.wms('https://mapserver.bdl.lasy.gov.pl/ArcGIS/services/WMS_BDL/mapserver/WMSServer', {
+      layers: 'Oddziały PGL LP',
+      format: 'image/png',
+      transparent: true,
+      opacity: 0.65,
+      attribution: '© BDL Lasy Państwowe'
+    });
+
+    const parcelsLayer = L.tileLayer.wms('https://integracja.gugik.gov.pl/cgi-bin/KrajowaIntegracjaEwidencjiGruntow', {
+      layers: 'dzialki,numery_dzialek',
+      format: 'image/png',
+      transparent: true,
+      opacity: 0.75,
+      attribution: '© Geoportal EGiB'
+    });
+
+    const findMarkers = L.layerGroup().addTo(map);
+
+    function syncOverlayOrder() {
+      if (map.hasLayer(lidarLayer)) lidarLayer.bringToFront();
+      if (map.hasLayer(bdlLayer)) bdlLayer.bringToFront();
+      if (map.hasLayer(parcelsLayer)) parcelsLayer.bringToFront();
+      findMarkers.eachLayer(m => m.setZIndexOffset && m.setZIndexOffset(500));
+    }
+
     document.getElementById('baseLayerSelect').addEventListener('change', e => {
       map.removeLayer(currentBase);
       currentBase = baseLayers[e.target.value].addTo(map);
-      if (document.getElementById('lidarToggle').checked) lidarLayer.bringToFront();
+      syncOverlayOrder();
     });
     document.getElementById('lidarToggle').addEventListener('change', e => {
       if (e.target.checked) lidarLayer.addTo(map); else map.removeLayer(lidarLayer);
+      syncOverlayOrder();
+    });
+    document.getElementById('bdlToggle').addEventListener('change', e => {
+      if (e.target.checked) bdlLayer.addTo(map); else map.removeLayer(bdlLayer);
+      syncOverlayOrder();
+    });
+    document.getElementById('parcelsToggle').addEventListener('change', e => {
+      if (e.target.checked) parcelsLayer.addTo(map); else map.removeLayer(parcelsLayer);
+      syncOverlayOrder();
     });
     document.getElementById('lidarOpacity').addEventListener('input', e => {
-      lidarLayer.setOpacity(parseFloat(e.target.value));
+      const val = parseFloat(e.target.value);
+      lidarLayer.setOpacity(val);
+      bdlLayer.setOpacity(Math.min(1, val + 0.15));
+      parcelsLayer.setOpacity(Math.min(1, val + 0.2));
     });
 
     let lastPos = null;
@@ -468,7 +513,6 @@
     renderTracks();
 
     let finds = JSON.parse(localStorage.getItem('mh_finds') || '[]');
-    const findMarkers = L.layerGroup().addTo(map);
     const markerById = new Map();
 
     function formatDMS(lat, lng) {
@@ -637,6 +681,7 @@
           </div>
         </div>`;
       }).join('');
+      syncOverlayOrder();
     }
     renderFinds();
 
