@@ -457,23 +457,43 @@
       });
     });
 
+        function deleteFind(id) {
+      const target = finds.find(f => f.id === id);
+      const label = target ? target.title : 'to znalezisko';
+      if (!confirm(`Usunąć „${label}”?`)) return;
+
+      finds = finds.filter(f => f.id !== id);
+      localStorage.setItem('mh_finds', JSON.stringify(finds));
+      renderFinds();
+    }
+
     function renderFinds() {
       document.getElementById('findsCount').textContent = finds.length;
       findMarkers.clearLayers();
       const list = document.getElementById('findsList');
-      if (!finds.length) { list.innerHTML = '<p style="color:var(--muted);font-size:13px;">Brak zapisanych znalezisk.</p>'; return; }
+      if (!finds.length) {
+        list.innerHTML = '<p style="color:var(--muted);font-size:13px;">Brak zapisanych znalezisk.</p>';
+        return;
+      }
       list.innerHTML = finds.map(f => {
-        L.marker([f.lat, f.lng]).bindPopup(`<strong>${f.title}</strong><br>${f.cat}<br>${f.photo ? `<img src="${f.photo}" style="width:140px;margin-top:4px;border-radius:4px;">` : ''}`).addTo(findMarkers);
+        const safeTitle = String(f.title || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const safeNote = String(f.note || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        L.marker([f.lat, f.lng])
+          .bindPopup(`<strong>${safeTitle}</strong><br>${f.cat}<br>${f.photo ? `<img src="${f.photo}" style="width:140px;margin-top:4px;border-radius:4px;">` : ''}`)
+          .addTo(findMarkers);
+
         return `<div class="find-item">
           ${f.photo ? `<img src="${f.photo}" />` : `<div style="width:64px;height:64px;background:var(--bg);border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:24px;">📍</div>`}
           <div class="find-info">
-            <h4>${f.title}</h4>
+            <h4>${safeTitle}</h4>
             <p>${f.cat} • ${f.date}</p>
-            <p>${f.note || ''}</p>
+            <p>${safeNote}</p>
           </div>
+          <button class="btn btn-danger" style="flex:0;padding:7px 10px;font-size:12px;" onclick="deleteFind(${f.id})">Usuń</button>
         </div>`;
       }).join('');
     }
+
     renderFinds();
 
     if ('serviceWorker' in navigator) {
