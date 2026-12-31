@@ -57,7 +57,6 @@
       color: var(--text); border: 1px solid var(--border); border-radius: 6px; font-size: 12px;
     }
 
-    /* Przyciski pływające na mapie */
     .fab-group {
       position: absolute; bottom: 18px; right: 14px; z-index: 900;
       display: flex; flex-direction: column; gap: 10px;
@@ -113,6 +112,8 @@
     }
     .track-item small { color: var(--muted); display: block; font-size: 11px; }
 
+    .hint { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 6px 0 0; }
+
     nav {
       background: var(--surface); border-top: 1px solid var(--border);
       display: flex; justify-content: space-around; padding: 6px 0 8px;
@@ -121,7 +122,7 @@
     nav button {
       background: none; border: none; color: var(--muted);
       font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 3px;
-      padding: 4px 12px; cursor: pointer;
+      padding: 4px 8px; cursor: pointer;
     }
     nav button span.icon { font-size: 20px; }
     nav button.active { color: var(--accent); font-weight: 600; }
@@ -138,7 +139,6 @@
   </header>
 
   <main>
-    <!-- ZAKŁADKA 1: MAPA -->
     <section id="tab-map" class="tab-view active">
       <div id="map"></div>
       <div class="lidar-panel">
@@ -158,11 +158,9 @@
         <button class="fab-btn fab-cam" id="btnQuickCam" title="Szybkie zdjęcie znaleziska">📷</button>
         <button class="fab-btn" id="btnLocate" title="Moja lokalizacja">🎯</button>
       </div>
-      <!-- Ukryty input dla szybkiego aparatu z mapy -->
       <input type="file" id="quickPhotoInput" accept="image/*" capture="environment" style="display:none;" />
     </section>
 
-    <!-- ZAKŁADKA 2: TRASA -->
     <section id="tab-track" class="tab-view">
       <div class="container">
         <div class="card">
@@ -194,7 +192,6 @@
       </div>
     </section>
 
-    <!-- ZAKŁADKA 3: ZNALEZISKA -->
     <section id="tab-finds" class="tab-view">
       <div class="container">
         <div class="card">
@@ -218,17 +215,41 @@
         </div>
       </div>
     </section>
+
+    <section id="tab-backup" class="tab-view">
+      <div class="container">
+        <div class="card">
+          <h2>Kopia zapasowa JSON</h2>
+          <div class="stats-grid" style="grid-template-columns: repeat(2, 1fr);">
+            <div class="stat-box">
+              <span class="val" id="backupFindsCount">0</span>
+              <span class="lbl">Znaleziska</span>
+            </div>
+            <div class="stat-box">
+              <span class="val" id="backupTracksCount">0</span>
+              <span class="lbl">Trasy</span>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btnExportJson">⬇ Eksportuj JSON</button>
+            <button class="btn" id="btnImportJson">⬆ Importuj JSON</button>
+          </div>
+          <input type="file" id="importJsonInput" accept="application/json,.json" style="display:none;" />
+          <p class="hint">Eksport zapisuje wszystkie znaleziska (wraz ze zdjęciami) oraz trasy GPS do jednego pliku. Import scala nowe wpisy po ID bez usuwania istniejących.</p>
+        </div>
+      </div>
+    </section>
   </main>
 
   <nav>
     <button class="active" data-tab="tab-map"><span class="icon">🗺️</span>Mapa</button>
     <button data-tab="tab-track"><span class="icon">👣</span>Trasa</button>
     <button data-tab="tab-finds"><span class="icon">🏺</span>Znaleziska</button>
+    <button data-tab="tab-backup"><span class="icon">💾</span>Kopia</button>
   </nav>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    // --- STATUS SIECI (ONLINE / OFFLINE) ---
     const netStatus = document.getElementById('netStatus');
     function updateNetStatus() {
       if (navigator.onLine) {
@@ -243,7 +264,6 @@
     window.addEventListener('offline', updateNetStatus);
     updateNetStatus();
 
-    // --- NAWIGACJA ---
     document.querySelectorAll('nav button').forEach(btn => {
       btn.addEventListener('click', () => {
         document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
@@ -251,10 +271,10 @@
         btn.classList.add('active');
         document.getElementById(btn.dataset.tab).classList.add('active');
         if (btn.dataset.tab === 'tab-map') setTimeout(() => map.invalidateSize(), 100);
+        if (btn.dataset.tab === 'tab-backup') updateBackupStats();
       });
     });
 
-    // --- MAPA I WARSTWY ---
     const map = L.map('map').setView([53.27, 16.47], 11);
 
     const baseLayers = {
@@ -282,7 +302,6 @@
       lidarLayer.setOpacity(parseFloat(e.target.value));
     });
 
-    // --- GPS I POZYCJA ---
     let lastPos = null;
     let userMarker = null;
     const gpsBadge = document.getElementById('gpsStatus');
@@ -308,7 +327,6 @@
       }, () => alert('Nie udało się pobrać lokalizacji. Sprawdź uprawnienia GPS.'), { enableHighAccuracy: true });
     });
 
-    // --- NAGRYWANIE TRAS ---
     let isTracking = false, watchId = null, currentPoints = [], trackLine = null, trackTimer = null, trackStartTime = null;
     let savedTracks = JSON.parse(localStorage.getItem('mh_tracks') || '[]');
 
@@ -357,6 +375,7 @@
         savedTracks.unshift({ id: Date.now(), date: new Date().toLocaleString('pl-PL'), dist: (d/1000).toFixed(2), points: currentPoints });
         localStorage.setItem('mh_tracks', JSON.stringify(savedTracks));
         renderTracks();
+        updateBackupStats();
       }
     });
 
@@ -378,7 +397,6 @@
     }
     renderTracks();
 
-    // --- ZNALEZISKA ZE ZDJĘCIAMI ---
     let finds = JSON.parse(localStorage.getItem('mh_finds') || '[]');
     const findMarkers = L.layerGroup().addTo(map);
 
@@ -404,6 +422,7 @@
       finds.unshift({ id: Date.now(), title, cat, note, photo, lat, lng, date: new Date().toLocaleString('pl-PL') });
       localStorage.setItem('mh_finds', JSON.stringify(finds));
       renderFinds();
+      updateBackupStats();
     }
 
     function getBestCoords(cb) {
@@ -419,7 +438,6 @@
       }
     }
 
-    // Szybki aparat prosto z głównej mapy
     const quickPhotoInput = document.getElementById('quickPhotoInput');
     document.getElementById('btnQuickCam').addEventListener('click', () => {
       quickPhotoInput.click();
@@ -437,7 +455,6 @@
       });
     });
 
-    // Formularz w zakładce Znaleziska
     document.getElementById('btnSaveFind').addEventListener('click', () => {
       const title = document.getElementById('findTitle').value.trim() || 'Bez nazwy';
       const cat = document.getElementById('findCat').value;
@@ -457,7 +474,7 @@
       });
     });
 
-        function deleteFind(id) {
+    function deleteFind(id) {
       const target = finds.find(f => f.id === id);
       const label = target ? target.title : 'to znalezisko';
       if (!confirm(`Usunąć „${label}”?`)) return;
@@ -465,6 +482,7 @@
       finds = finds.filter(f => f.id !== id);
       localStorage.setItem('mh_finds', JSON.stringify(finds));
       renderFinds();
+      updateBackupStats();
     }
 
     function renderFinds() {
@@ -493,8 +511,84 @@
         </div>`;
       }).join('');
     }
-
     renderFinds();
+
+    // --- KOPIA ZAPASOWA JSON ---
+    function updateBackupStats() {
+      document.getElementById('backupFindsCount').textContent = finds.length;
+      document.getElementById('backupTracksCount').textContent = savedTracks.length;
+    }
+    updateBackupStats();
+
+    document.getElementById('btnExportJson').addEventListener('click', () => {
+      const payload = {
+        app: 'Metalhunt',
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        finds,
+        tracks: savedTracks
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const stamp = new Date().toISOString().slice(0, 10);
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `metalhunt-backup-${stamp}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    });
+
+    const importJsonInput = document.getElementById('importJsonInput');
+    document.getElementById('btnImportJson').addEventListener('click', () => importJsonInput.click());
+
+    importJsonInput.addEventListener('change', () => {
+      const file = importJsonInput.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = e => {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          const importedFinds = Array.isArray(parsed.finds) ? parsed.finds : [];
+          const importedTracks = Array.isArray(parsed.tracks) ? parsed.tracks : [];
+          if (!importedFinds.length && !importedTracks.length) {
+            alert('Plik JSON nie zawiera znalezisk ani tras.');
+            return;
+          }
+
+          const mergeById = (existing, incoming) => {
+            const mapById = new Map(existing.map(item => [item.id, item]));
+            let added = 0;
+            for (const item of incoming) {
+              const id = item && item.id != null ? item.id : `${Date.now()}-${Math.random()}`;
+              if (!mapById.has(id)) {
+                mapById.set(id, { ...item, id });
+                added++;
+              }
+            }
+            return { merged: Array.from(mapById.values()), added };
+          };
+
+          const fRes = mergeById(finds, importedFinds);
+          const tRes = mergeById(savedTracks, importedTracks);
+
+          finds = fRes.merged.sort((a, b) => (b.id || 0) - (a.id || 0));
+          savedTracks = tRes.merged.sort((a, b) => (b.id || 0) - (a.id || 0));
+
+          localStorage.setItem('mh_finds', JSON.stringify(finds));
+          localStorage.setItem('mh_tracks', JSON.stringify(savedTracks));
+
+          renderFinds();
+          renderTracks();
+          updateBackupStats();
+          alert(`Zaimportowano: +${fRes.added} znalezisk, +${tRes.added} tras.`);
+        } catch {
+          alert('Nie udało się odczytać pliku JSON.');
+        } finally {
+          importJsonInput.value = '';
+        }
+      };
+      reader.readAsText(file);
+    });
 
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.register('./sw.js');
