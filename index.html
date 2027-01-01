@@ -513,12 +513,14 @@
 
     let lastPos = null;
     let userMarker = null;
+    let hasCenteredOnStart = false;
     const gpsBadge = document.getElementById('gpsStatus');
 
-    function updatePosition(lat, lng, acc) {
+    function updatePosition(lat, lng, acc, { centerMap = false, zoom = 15 } = {}) {
       lastPos = { lat, lng, acc: Math.round(acc || 0) };
       gpsBadge.textContent = `GPS: ±${lastPos.acc}m`;
-      gpsBadge.classList.add('active');
+      gpsBadge.className = 'badge active';
+
       if (!userMarker) {
         userMarker = L.circleMarker([lat, lng], {
           radius: 7, fillColor: '#7fa650', color: '#fff', weight: 2, fillOpacity: 1
@@ -526,14 +528,46 @@
       } else {
         userMarker.setLatLng([lat, lng]);
       }
+
+      if (centerMap) {
+        map.setView([lat, lng], Math.max(map.getZoom(), zoom));
+      }
+    }
+
+    function requestLocation({ centerMap = false, showAlert = false, zoom = 15 } = {}) {
+      if (!navigator.geolocation) {
+        gpsBadge.textContent = 'GPS: brak';
+        gpsBadge.className = 'badge offline';
+        if (showAlert) alert('Brak obsługi GPS w przeglądarce.');
+        return;
+      }
+
+      gpsBadge.textContent = 'GPS: szukam…';
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          const shouldCenter = centerMap && !hasCenteredOnStart;
+          updatePosition(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, {
+            centerMap: centerMap || shouldCenter,
+            zoom
+          });
+          if (centerMap) hasCenteredOnStart = true;
+        },
+        err => {
+          gpsBadge.textContent = err && err.code === 1 ? 'GPS: odmowa' : 'GPS: błąd';
+          gpsBadge.className = 'badge offline';
+          if (showAlert) alert('Nie udało się pobrać lokalizacji. Sprawdź uprawnienia GPS.');
+        },
+        { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 }
+      );
     }
 
     document.getElementById('btnLocate').addEventListener('click', () => {
-      if (!navigator.geolocation) return alert('Brak obsługi GPS w przeglądarce.');
-      navigator.geolocation.getCurrentPosition(pos => {
-        updatePosition(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy);
-        map.setView([pos.coords.latitude, pos.coords.longitude], 15);
-      }, () => alert('Nie udało się pobrać lokalizacji. Sprawdź uprawnienia GPS.'), { enableHighAccuracy: true });
+      requestLocation({ centerMap: true, showAlert: true, zoom: 15 });
+    });
+
+    // Automatyczny fix pozycji przy starcie aplikacji
+    window.addEventListener('load', () => {
+      setTimeout(() => requestLocation({ centerMap: true, showAlert: false, zoom: 15 }), 250);
     });
 
     let isTracking = false, watchId = null, currentPoints = [], trackLine = null, trackTimer = null, trackStartTime = null;
