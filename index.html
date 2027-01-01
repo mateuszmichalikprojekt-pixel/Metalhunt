@@ -26,31 +26,6 @@
       display: flex; flex-direction: column;
     }
 
-    /* Wyższy baner na samej górze */
-    .top-banner {
-      position: relative;
-      height: 112px;
-      width: 100%;
-      flex-shrink: 0;
-      overflow: hidden;
-      border-bottom: 1px solid var(--border);
-      background: #0f150f;
-    }
-    .top-banner img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      object-position: center 50%;
-      display: block;
-    }
-    .top-banner::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(180deg, rgba(10,15,11,0.10) 0%, rgba(10,15,11,0.42) 100%);
-      pointer-events: none;
-    }
-
     main { flex: 1; position: relative; overflow: hidden; }
     .tab-view { display: none; height: 100%; width: 100%; position: relative; overflow-y: auto; }
     .tab-view.active { display: block; }
@@ -124,6 +99,9 @@
     }
     .fab-btn.fab-cam {
       background: var(--accent); color: #101711; border-color: #9bc46a;
+    }
+    .fab-btn.fab-zone {
+      background: rgba(217, 83, 79, 0.25); color: #ffb3b0; border-color: var(--danger);
     }
 
     .container { padding: 14px; max-width: 600px; margin: 0 auto; padding-bottom: 80px; }
@@ -221,6 +199,7 @@
     .badge {
       font-size: 11px; padding: 2px 9px; border-radius: 12px;
       background: var(--surface-light); color: var(--muted); white-space: nowrap;
+      max-width: 62%; overflow: hidden; text-overflow: ellipsis;
     }
     .badge.active { background: rgba(127, 166, 80, 0.2); color: #a7d470; border: 1px solid var(--accent); }
     .badge.offline { background: rgba(217, 83, 79, 0.25); color: #ff8a87; border: 1px solid var(--danger); }
@@ -238,10 +217,6 @@
   </style>
 </head>
 <body>
-
-  <div class="top-banner" aria-hidden="true">
-    <img src="./banner.jpg" alt="Metalhunt" />
-  </div>
 
   <main>
     <section id="tab-map" class="tab-view active">
@@ -264,6 +239,10 @@
             <span>📐 Działki (EGiB)</span>
             <input type="checkbox" id="parcelsToggle" />
           </label>
+          <label>
+            <span>⛔ Strefy zakazu</span>
+            <input type="checkbox" id="zonesToggle" checked />
+          </label>
           <input type="range" id="lidarOpacity" min="0" max="1" step="0.05" value="0.55" />
           <select id="baseLayerSelect" class="map-select">
             <option value="osm">Mapa (OSM)</option>
@@ -275,6 +254,7 @@
       </div>
 
       <div class="fab-group">
+        <button class="fab-btn fab-zone" id="btnAddZone" title="Dodaj strefę zakazu">⛔</button>
         <button class="fab-btn fab-cam" id="btnQuickCam" title="Szybkie zdjęcie znaleziska">📷</button>
         <button class="fab-btn" id="btnLocate" title="Moja lokalizacja">🎯</button>
       </div>
@@ -340,7 +320,7 @@
       <div class="container">
         <div class="card">
           <h2>Kopia zapasowa JSON</h2>
-          <div class="stats-grid" style="grid-template-columns: repeat(2, 1fr);">
+          <div class="stats-grid">
             <div class="stat-box">
               <span class="val" id="backupFindsCount">0</span>
               <span class="lbl">Znaleziska</span>
@@ -349,13 +329,17 @@
               <span class="val" id="backupTracksCount">0</span>
               <span class="lbl">Trasy</span>
             </div>
+            <div class="stat-box">
+              <span class="val" id="backupZonesCount">0</span>
+              <span class="lbl">Strefy</span>
+            </div>
           </div>
           <div class="btn-row">
             <button class="btn btn-primary" id="btnExportJson">⬇ Eksportuj JSON</button>
             <button class="btn" id="btnImportJson">⬆ Importuj JSON</button>
           </div>
           <input type="file" id="importJsonInput" accept="application/json,.json" style="display:none;" />
-          <p class="hint">Eksport zapisuje wszystkie znaleziska (wraz ze zdjęciami) oraz trasy GPS do jednego pliku. Import scala nowe wpisy po ID bez usuwania istniejących.</p>
+          <p class="hint">Eksport zapisuje znaleziska (ze zdjęciami), trasy GPS oraz strefy zakazu do jednego pliku. Import scala nowe wpisy po ID bez usuwania istniejących.</p>
         </div>
       </div>
     </section>
@@ -478,12 +462,14 @@
       console.warn('EGiB tileerror #' + parcelsErrors);
     });
 
+    const zonesLayer = L.layerGroup().addTo(map);
     const findMarkers = L.layerGroup().addTo(map);
 
     function syncOverlayOrder() {
       if (map.hasLayer(lidarLayer)) lidarLayer.bringToFront();
       if (map.hasLayer(bdlLayer)) bdlLayer.bringToFront();
       if (map.hasLayer(parcelsLayer)) parcelsLayer.bringToFront();
+      if (map.hasLayer(zonesLayer)) zonesLayer.eachLayer(l => l.bringToFront && l.bringToFront());
       findMarkers.eachLayer(m => m.setZIndexOffset && m.setZIndexOffset(500));
     }
 
@@ -504,12 +490,109 @@
       if (e.target.checked) parcelsLayer.addTo(map); else map.removeLayer(parcelsLayer);
       syncOverlayOrder();
     });
+    document.getElementById('zonesToggle').addEventListener('change', e => {
+      if (e.target.checked) zonesLayer.addTo(map); else map.removeLayer(zonesLayer);
+      syncOverlayOrder();
+    });
     document.getElementById('lidarOpacity').addEventListener('input', e => {
       const val = parseFloat(e.target.value);
       lidarLayer.setOpacity(val);
       bdlLayer.setOpacity(Math.min(1, val + 0.15));
       parcelsLayer.setOpacity(Math.min(1, val + 0.2));
     });
+
+    function calcDist(p1, p2) {
+      const R = 6371e3, r = Math.PI/180;
+      const dLat = (p2.lat - p1.lat)*r, dLon = (p2.lng - p1.lng)*r;
+      const a = Math.sin(dLat/2)**2 + Math.cos(p1.lat*r)*Math.cos(p2.lat*r)*Math.sin(dLon/2)**2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+    }
+
+    function escapeHtml(value) {
+      return String(value || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // Strefy zakazu (zapisywane lokalnie, offline)
+    let restrictedZones = JSON.parse(localStorage.getItem('mh_zones') || '[]');
+
+    function checkRestrictedZones(lat, lng) {
+      if (!restrictedZones.length) return null;
+      for (const z of restrictedZones) {
+        const dist = calcDist({ lat, lng }, { lat: z.lat, lng: z.lng });
+        if (dist <= (z.radius || 150)) {
+          return { zone: z, dist: Math.round(dist) };
+        }
+      }
+      return null;
+    }
+
+    function saveZones() {
+      localStorage.setItem('mh_zones', JSON.stringify(restrictedZones));
+      renderZones();
+      updateBackupStats();
+    }
+
+    function renderZones() {
+      zonesLayer.clearLayers();
+      restrictedZones.forEach(z => {
+        const circle = L.circle([z.lat, z.lng], {
+          radius: z.radius || 150,
+          color: '#d9534f',
+          fillColor: '#d9534f',
+          fillOpacity: 0.22,
+          weight: 2,
+          dashArray: '6 4'
+        }).bindPopup(`
+          <div class="find-popup">
+            <strong>⛔ ${escapeHtml(z.name || 'Strefa zakazu')}</strong><br>
+            <span style="color:var(--muted);">Promień: ${z.radius || 150} m</span>
+            ${z.note ? `<div>${escapeHtml(z.note)}</div>` : ''}
+            <div style="margin-top:6px;">
+              <button class="btn btn-danger" style="padding:4px 8px;font-size:11px;" onclick="deleteZone(${z.id})">Usuń strefę</button>
+            </div>
+          </div>
+        `);
+        circle.addTo(zonesLayer);
+      });
+      syncOverlayOrder();
+    }
+
+    function deleteZone(id) {
+      restrictedZones = restrictedZones.filter(z => z.id !== id);
+      saveZones();
+    }
+
+    function addRestrictedZoneAt(lat, lng) {
+      const name = prompt('Nazwa strefy (np. Rezerwat, Grodzisko, Cmentarz):', 'Strefa zakazu');
+      if (name === null) return;
+      const radiusInput = prompt('Promień ostrzegawczy w metrach:', '150');
+      if (radiusInput === null) return;
+      const radius = Math.max(20, parseInt(radiusInput, 10) || 150);
+      const note = prompt('Notatka (opcjonalnie):', '') || '';
+
+      restrictedZones.unshift({
+        id: Date.now(),
+        name: name.trim() || 'Strefa zakazu',
+        radius,
+        note: note.trim(),
+        lat,
+        lng
+      });
+      saveZones();
+      map.setView([lat, lng], Math.max(map.getZoom(), 14));
+    }
+
+    document.getElementById('btnAddZone').addEventListener('click', () => {
+      const lat = lastPos ? lastPos.lat : map.getCenter().lat;
+      const lng = lastPos ? lastPos.lng : map.getCenter().lng;
+      addRestrictedZoneAt(lat, lng);
+    });
+
+    renderZones();
 
     let lastPos = null;
     let userMarker = null;
@@ -519,8 +602,14 @@
 
     function updatePosition(lat, lng, acc, { centerMap = false, zoom = 15 } = {}) {
       lastPos = { lat, lng, acc: Math.round(acc || 0) };
-      gpsBadge.textContent = `GPS: ±${lastPos.acc}m`;
-      gpsBadge.className = 'badge active';
+      const hit = checkRestrictedZones(lat, lng);
+      if (hit) {
+        gpsBadge.textContent = `⛔ STREFA: ${hit.zone.name}`;
+        gpsBadge.className = 'badge offline';
+      } else {
+        gpsBadge.textContent = `GPS: ±${lastPos.acc}m`;
+        gpsBadge.className = 'badge active';
+      }
 
       if (!userMarker) {
         userMarker = L.circleMarker([lat, lng], {
@@ -626,13 +715,6 @@
     let isTracking = false, watchId = null, currentPoints = [], trackLine = null, trackTimer = null, trackStartTime = null;
     let savedTracks = JSON.parse(localStorage.getItem('mh_tracks') || '[]');
 
-    function calcDist(p1, p2) {
-      const R = 6371e3, r = Math.PI/180;
-      const dLat = (p2.lat - p1.lat)*r, dLon = (p2.lng - p1.lng)*r;
-      const a = Math.sin(dLat/2)**2 + Math.cos(p1.lat*r)*Math.cos(p2.lat*r)*Math.sin(dLon/2)**2;
-      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-    }
-
     document.getElementById('btnStartTrack').addEventListener('click', () => {
       if (!navigator.geolocation) return alert('Brak GPS.');
       isTracking = true; currentPoints = []; trackStartTime = Date.now();
@@ -709,14 +791,6 @@
         return `${deg}°${String(min).padStart(2, '0')}'${String(sec).padStart(4, '0')}"${dir}`;
       };
       return `${toPart(lat, 'N', 'S')} ${toPart(lng, 'E', 'W')}`;
-    }
-
-    function escapeHtml(value) {
-      return String(value || '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
     }
 
     function compressImage(file, cb) {
@@ -869,16 +943,18 @@
     function updateBackupStats() {
       document.getElementById('backupFindsCount').textContent = finds.length;
       document.getElementById('backupTracksCount').textContent = savedTracks.length;
+      document.getElementById('backupZonesCount').textContent = restrictedZones.length;
     }
     updateBackupStats();
 
     document.getElementById('btnExportJson').addEventListener('click', () => {
       const payload = {
         app: 'Metalhunt',
-        version: 1,
+        version: 2,
         exportedAt: new Date().toISOString(),
         finds,
-        tracks: savedTracks
+        tracks: savedTracks,
+        zones: restrictedZones
       };
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const stamp = new Date().toISOString().slice(0, 10);
@@ -902,8 +978,9 @@
           const parsed = JSON.parse(e.target.result);
           const importedFinds = Array.isArray(parsed.finds) ? parsed.finds : [];
           const importedTracks = Array.isArray(parsed.tracks) ? parsed.tracks : [];
-          if (!importedFinds.length && !importedTracks.length) {
-            alert('Plik JSON nie zawiera znalezisk ani tras.');
+          const importedZones = Array.isArray(parsed.zones) ? parsed.zones : [];
+          if (!importedFinds.length && !importedTracks.length && !importedZones.length) {
+            alert('Plik JSON nie zawiera znalezisk, tras ani stref.');
             return;
           }
 
@@ -922,17 +999,21 @@
 
           const fRes = mergeById(finds, importedFinds);
           const tRes = mergeById(savedTracks, importedTracks);
+          const zRes = mergeById(restrictedZones, importedZones);
 
           finds = fRes.merged.sort((a, b) => (b.id || 0) - (a.id || 0));
           savedTracks = tRes.merged.sort((a, b) => (b.id || 0) - (a.id || 0));
+          restrictedZones = zRes.merged.sort((a, b) => (b.id || 0) - (a.id || 0));
 
           localStorage.setItem('mh_finds', JSON.stringify(finds));
           localStorage.setItem('mh_tracks', JSON.stringify(savedTracks));
+          localStorage.setItem('mh_zones', JSON.stringify(restrictedZones));
 
           renderFinds();
           renderTracks();
+          renderZones();
           updateBackupStats();
-          alert(`Zaimportowano: +${fRes.added} znalezisk, +${tRes.added} tras.`);
+          alert(`Zaimportowano: +${fRes.added} znalezisk, +${tRes.added} tras, +${zRes.added} stref.`);
         } catch {
           alert('Nie udało się odczytać pliku JSON.');
         } finally {
