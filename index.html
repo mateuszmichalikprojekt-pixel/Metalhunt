@@ -35,7 +35,7 @@
       position: absolute; top: 10px; right: 10px; z-index: 900;
       background: rgba(20, 28, 21, 0.92); backdrop-filter: blur(6px);
       border: 1px solid var(--border); border-radius: 10px;
-      padding: 8px 10px; width: 196px; font-size: 12px;
+      padding: 8px 10px; width: 204px; font-size: 12px;
       box-shadow: 0 3px 10px rgba(0,0,0,0.35);
     }
     .panel-toggle {
@@ -155,7 +155,6 @@
 
     .hint { font-size: 12px; color: var(--muted); line-height: 1.45; margin: 6px 0 0; }
 
-    /* Dymek pinezki ze zdjęciem na mapie */
     .leaflet-popup-content-wrapper {
       background: var(--surface);
       color: var(--text);
@@ -179,7 +178,6 @@
       margin-top: 4px;
     }
 
-    /* Pasek statusów tuż nad dolnymi przyciskami */
     .bottom-dock {
       background: var(--surface);
       border-top: 1px solid var(--border);
@@ -229,8 +227,17 @@
         <div class="panel-body">
           <label>
             <span>🏔️ LiDAR (NMT)</span>
-            <input type="checkbox" id="lidarToggle" checked />
+            <input type="checkbox" id="lidarToggle" />
           </label>
+          <label>
+            <span>🕰️ Stare mapy</span>
+            <input type="checkbox" id="histToggle" />
+          </label>
+          <select id="histPresetSelect" class="map-select" title="Źródło map historycznych">
+            <option value="mapywig_all">MapyWIG – przegląd</option>
+            <option value="mapywig_messtisch">Messtischblatt (1:25k)</option>
+            <option value="mapywig_wig">WIG (1:100k)</option>
+          </select>
           <label style="margin-top:6px;">
             <span>🌲 Oddziały (BDL)</span>
             <input type="checkbox" id="bdlToggle" />
@@ -249,7 +256,7 @@
             <option value="topo">Topograficzna</option>
             <option value="orto">Ortofotomapa (Geoportal)</option>
           </select>
-          <div id="wmsDiag" class="wms-diag">WMS err: BDL 0 | EGiB 0</div>
+          <div id="wmsDiag" class="wms-diag">WMS err: BDL 0 | EGiB 0 | HIST 0</div>
         </div>
       </div>
 
@@ -415,9 +422,43 @@
     };
     let currentBase = baseLayers.osm.addTo(map);
 
+    // LiDAR domyślnie wyłączony — użytkownik włącza go ręcznie
     const lidarLayer = L.tileLayer.wms('https://mapy.geoportal.gov.pl/wss/service/PZGIK/NMT/GRID1/WMS/ShadedRelief', {
       layers: 'Raster', format: 'image/png', transparent: true, opacity: 0.55, attribution: '© Geoportal LiDAR'
-    }).addTo(map);
+    });
+
+    // Nakładka starych map (podmień URL na działający endpoint WMS/XYZ jeśli dany serwer zmieni ścieżkę)
+    const histPresets = {
+      mapywig_all: 'https://wms.mapywig.org/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=all&STYLES=&SRS=EPSG:3857&FORMAT=image/png&TRANSPARENT=true',
+      mapywig_messtisch: 'https://wms.mapywig.org/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=messtischblatt&STYLES=&SRS=EPSG:3857&FORMAT=image/png&TRANSPARENT=true',
+      mapywig_wig: 'https://wms.mapywig.org/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=wig_100k&STYLES=&SRS=EPSG:3857&FORMAT=image/png&TRANSPARENT=true'
+    };
+
+    function createHistLayer(presetKey) {
+      const baseUrl = (histPresets[presetKey] || histPresets.mapywig_all).split('?')[0];
+      const layerMap = {
+        mapywig_all: 'all',
+        mapywig_messtisch: 'messtischblatt',
+        mapywig_wig: 'wig_100k'
+      };
+      const layer = L.tileLayer.wms(baseUrl, {
+        layers: layerMap[presetKey] || 'all',
+        format: 'image/png',
+        transparent: true,
+        version: '1.1.1',
+        crs: L.CRS.EPSG3857,
+        opacity: 0.65,
+        attribution: '© Mapy historyczne'
+      });
+      layer.on('tileerror', () => {
+        histErrors++;
+        updateWmsDiag();
+      });
+      return layer;
+    }
+
+    let currentHistPreset = 'mapywig_all';
+    let histLayer = createHistLayer(currentHistPreset);
 
     const bdlLayer = L.tileLayer.wms('https://mapserver.bdl.lasy.gov.pl/ArcGIS/services/WMS_BDL/mapserver/WMSServer', {
       layers: '0,1,2,3,4,5',
@@ -439,33 +480,32 @@
       attribution: '© Geoportal EGiB'
     });
 
-    // Test i licznik błędów kafelków WMS
     let bdlErrors = 0;
     let parcelsErrors = 0;
+    let histErrors = 0;
     const wmsDiag = document.getElementById('wmsDiag');
 
     function updateWmsDiag() {
       if (wmsDiag) {
-        wmsDiag.textContent = `WMS err: BDL ${bdlErrors} | EGiB ${parcelsErrors}`;
+        wmsDiag.textContent = `WMS err: BDL ${bdlErrors} | EGiB ${parcelsErrors} | HIST ${histErrors}`;
       }
     }
 
     bdlLayer.on('tileerror', () => {
       bdlErrors++;
       updateWmsDiag();
-      console.warn('BDL tileerror #' + bdlErrors);
     });
 
     parcelsLayer.on('tileerror', () => {
       parcelsErrors++;
       updateWmsDiag();
-      console.warn('EGiB tileerror #' + parcelsErrors);
     });
 
     const zonesLayer = L.layerGroup().addTo(map);
     const findMarkers = L.layerGroup().addTo(map);
 
     function syncOverlayOrder() {
+      if (map.hasLayer(histLayer)) histLayer.bringToFront();
       if (map.hasLayer(lidarLayer)) lidarLayer.bringToFront();
       if (map.hasLayer(bdlLayer)) bdlLayer.bringToFront();
       if (map.hasLayer(parcelsLayer)) parcelsLayer.bringToFront();
@@ -480,6 +520,20 @@
     });
     document.getElementById('lidarToggle').addEventListener('change', e => {
       if (e.target.checked) lidarLayer.addTo(map); else map.removeLayer(lidarLayer);
+      syncOverlayOrder();
+    });
+    document.getElementById('histToggle').addEventListener('change', e => {
+      if (e.target.checked) histLayer.addTo(map); else map.removeLayer(histLayer);
+      syncOverlayOrder();
+    });
+    document.getElementById('histPresetSelect').addEventListener('change', e => {
+      const wasActive = map.hasLayer(histLayer);
+      if (wasActive) map.removeLayer(histLayer);
+      currentHistPreset = e.target.value;
+      histLayer = createHistLayer(currentHistPreset);
+      const val = parseFloat(document.getElementById('lidarOpacity').value);
+      histLayer.setOpacity(Math.min(1, Math.max(0.25, val + 0.1)));
+      if (wasActive) histLayer.addTo(map);
       syncOverlayOrder();
     });
     document.getElementById('bdlToggle').addEventListener('change', e => {
@@ -497,6 +551,7 @@
     document.getElementById('lidarOpacity').addEventListener('input', e => {
       const val = parseFloat(e.target.value);
       lidarLayer.setOpacity(val);
+      histLayer.setOpacity(Math.min(1, Math.max(0.2, val + 0.1)));
       bdlLayer.setOpacity(Math.min(1, val + 0.15));
       parcelsLayer.setOpacity(Math.min(1, val + 0.2));
     });
@@ -516,7 +571,6 @@
         .replace(/"/g, '&quot;');
     }
 
-    // Strefy zakazu (zapisywane lokalnie, offline)
     let restrictedZones = JSON.parse(localStorage.getItem('mh_zones') || '[]');
 
     function checkRestrictedZones(lat, lng) {
@@ -656,11 +710,9 @@
         if (centerMap || shouldCenter) hasCenteredOnStart = true;
       };
 
-      // 1. Szybki start (np. z cache sieci/komórek), żeby mapa ruszyła od razu
       navigator.geolocation.getCurrentPosition(
         onSuccess,
         (err) => {
-          // 2. Fallback na dokładny GPS z dłuższym timeoutem
           navigator.geolocation.getCurrentPosition(
             onSuccess,
             (err2) => applyGeoError(err2 || err, showAlert),
@@ -692,7 +744,6 @@
       startPassiveLocationWatch();
     });
 
-    // Automatyczny start GPS po załadowaniu (i po powrocie do karty)
     function bootLocation() {
       setTimeout(() => {
         requestLocation({ centerMap: true, showAlert: false, zoom: 15 });
