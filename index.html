@@ -30,12 +30,27 @@
     .tab-view { display: none; height: 100%; width: 100%; position: relative; overflow-y: auto; }
     .tab-view.active { display: block; }
     #map { height: 100%; width: 100%; }
+    #map.pick-zone-cursor { cursor: crosshair; }
+
+    .zone-pick-banner {
+      display: none;
+      position: absolute; top: 10px; left: 10px; right: 216px; z-index: 950;
+      background: rgba(145, 36, 33, 0.94); border: 1px solid #ff8a87;
+      color: #fff; border-radius: 10px; padding: 8px 10px; font-size: 12px;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+      align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .zone-pick-banner.active { display: flex; }
+    .zone-pick-banner button {
+      background: rgba(0,0,0,0.3); color: #fff; border: 1px solid rgba(255,255,255,0.45);
+      border-radius: 6px; padding: 4px 8px; font-size: 11px; font-weight: 700; cursor: pointer;
+    }
 
     .lidar-panel {
       position: absolute; top: 10px; right: 10px; z-index: 900;
       background: rgba(20, 28, 21, 0.92); backdrop-filter: blur(6px);
       border: 1px solid var(--border); border-radius: 10px;
-      padding: 8px 10px; width: 204px; font-size: 12px;
+      padding: 8px 10px; width: 196px; font-size: 12px;
       box-shadow: 0 3px 10px rgba(0,0,0,0.35);
     }
     .panel-toggle {
@@ -103,6 +118,9 @@
     .fab-btn.fab-zone {
       background: rgba(217, 83, 79, 0.25); color: #ffb3b0; border-color: var(--danger);
     }
+    .fab-btn.fab-zone.picking {
+      background: var(--danger); color: #fff; border-color: #fff;
+    }
 
     .container { padding: 14px; max-width: 600px; margin: 0 auto; padding-bottom: 80px; }
     .card {
@@ -162,7 +180,7 @@
       border-radius: 10px;
     }
     .leaflet-popup-tip { background: var(--surface); }
-    .find-popup { min-width: 170px; max-width: 220px; font-size: 12px; line-height: 1.35; }
+    .find-popup { min-width: 185px; max-width: 240px; font-size: 12px; line-height: 1.35; }
     .find-popup img {
       width: 100%;
       max-height: 145px;
@@ -176,6 +194,9 @@
       font-size: 11px;
       color: #c6e09e;
       margin-top: 4px;
+    }
+    .zone-popup-actions {
+      display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap;
     }
 
     .bottom-dock {
@@ -197,9 +218,10 @@
     .badge {
       font-size: 11px; padding: 2px 9px; border-radius: 12px;
       background: var(--surface-light); color: var(--muted); white-space: nowrap;
-      max-width: 62%; overflow: hidden; text-overflow: ellipsis;
+      max-width: 68%; overflow: hidden; text-overflow: ellipsis;
     }
     .badge.active { background: rgba(127, 166, 80, 0.2); color: #a7d470; border: 1px solid var(--accent); }
+    .badge.warn { background: rgba(235, 168, 52, 0.2); color: #ffd479; border: 1px solid #eba834; }
     .badge.offline { background: rgba(217, 83, 79, 0.25); color: #ff8a87; border: 1px solid var(--danger); }
 
     nav {
@@ -219,6 +241,10 @@
   <main>
     <section id="tab-map" class="tab-view active">
       <div id="map"></div>
+      <div id="zonePickBanner" class="zone-pick-banner" role="status">
+        <span>Stuknij w mapę, aby ustawić strefę</span>
+        <button type="button" id="btnCancelZonePick">Anuluj</button>
+      </div>
       <div class="lidar-panel" id="layersPanel">
         <button type="button" class="panel-toggle" id="btnToggleLayersPanel" aria-expanded="true">
           <span>🧭 Warstwy</span>
@@ -229,15 +255,6 @@
             <span>🏔️ LiDAR (NMT)</span>
             <input type="checkbox" id="lidarToggle" />
           </label>
-          <label>
-            <span>🕰️ Stare mapy</span>
-            <input type="checkbox" id="histToggle" />
-          </label>
-          <select id="histPresetSelect" class="map-select" title="Źródło map historycznych">
-            <option value="mapywig_all">MapyWIG – przegląd</option>
-            <option value="mapywig_messtisch">Messtischblatt (1:25k)</option>
-            <option value="mapywig_wig">WIG (1:100k)</option>
-          </select>
           <label style="margin-top:6px;">
             <span>🌲 Oddziały (BDL)</span>
             <input type="checkbox" id="bdlToggle" />
@@ -250,18 +267,22 @@
             <span>⛔ Strefy zakazu</span>
             <input type="checkbox" id="zonesToggle" checked />
           </label>
+          <label style="margin-top:4px;font-weight:500;color:var(--muted);">
+            <span>🔊 Dźwięk alertu</span>
+            <input type="checkbox" id="zoneSoundToggle" checked />
+          </label>
           <input type="range" id="lidarOpacity" min="0" max="1" step="0.05" value="0.55" />
           <select id="baseLayerSelect" class="map-select">
             <option value="osm">Mapa (OSM)</option>
             <option value="topo">Topograficzna</option>
             <option value="orto">Ortofotomapa (Geoportal)</option>
           </select>
-          <div id="wmsDiag" class="wms-diag">WMS err: BDL 0 | EGiB 0 | HIST 0</div>
+          <div id="wmsDiag" class="wms-diag">WMS err: BDL 0 | EGiB 0</div>
         </div>
       </div>
 
       <div class="fab-group">
-        <button class="fab-btn fab-zone" id="btnAddZone" title="Dodaj strefę zakazu">⛔</button>
+        <button class="fab-btn fab-zone" id="btnAddZone" title="Dodaj strefę zakazu (kliknij w mapę)">⛔</button>
         <button class="fab-btn fab-cam" id="btnQuickCam" title="Szybkie zdjęcie znaleziska">📷</button>
         <button class="fab-btn" id="btnLocate" title="Moja lokalizacja">🎯</button>
       </div>
@@ -422,43 +443,9 @@
     };
     let currentBase = baseLayers.osm.addTo(map);
 
-    // LiDAR domyślnie wyłączony — użytkownik włącza go ręcznie
     const lidarLayer = L.tileLayer.wms('https://mapy.geoportal.gov.pl/wss/service/PZGIK/NMT/GRID1/WMS/ShadedRelief', {
       layers: 'Raster', format: 'image/png', transparent: true, opacity: 0.55, attribution: '© Geoportal LiDAR'
     });
-
-    // Nakładka starych map (podmień URL na działający endpoint WMS/XYZ jeśli dany serwer zmieni ścieżkę)
-    const histPresets = {
-      mapywig_all: 'https://wms.mapywig.org/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=all&STYLES=&SRS=EPSG:3857&FORMAT=image/png&TRANSPARENT=true',
-      mapywig_messtisch: 'https://wms.mapywig.org/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=messtischblatt&STYLES=&SRS=EPSG:3857&FORMAT=image/png&TRANSPARENT=true',
-      mapywig_wig: 'https://wms.mapywig.org/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=wig_100k&STYLES=&SRS=EPSG:3857&FORMAT=image/png&TRANSPARENT=true'
-    };
-
-    function createHistLayer(presetKey) {
-      const baseUrl = (histPresets[presetKey] || histPresets.mapywig_all).split('?')[0];
-      const layerMap = {
-        mapywig_all: 'all',
-        mapywig_messtisch: 'messtischblatt',
-        mapywig_wig: 'wig_100k'
-      };
-      const layer = L.tileLayer.wms(baseUrl, {
-        layers: layerMap[presetKey] || 'all',
-        format: 'image/png',
-        transparent: true,
-        version: '1.1.1',
-        crs: L.CRS.EPSG3857,
-        opacity: 0.65,
-        attribution: '© Mapy historyczne'
-      });
-      layer.on('tileerror', () => {
-        histErrors++;
-        updateWmsDiag();
-      });
-      return layer;
-    }
-
-    let currentHistPreset = 'mapywig_all';
-    let histLayer = createHistLayer(currentHistPreset);
 
     const bdlLayer = L.tileLayer.wms('https://mapserver.bdl.lasy.gov.pl/ArcGIS/services/WMS_BDL/mapserver/WMSServer', {
       layers: '0,1,2,3,4,5',
@@ -482,30 +469,21 @@
 
     let bdlErrors = 0;
     let parcelsErrors = 0;
-    let histErrors = 0;
     const wmsDiag = document.getElementById('wmsDiag');
 
     function updateWmsDiag() {
       if (wmsDiag) {
-        wmsDiag.textContent = `WMS err: BDL ${bdlErrors} | EGiB ${parcelsErrors} | HIST ${histErrors}`;
+        wmsDiag.textContent = `WMS err: BDL ${bdlErrors} | EGiB ${parcelsErrors}`;
       }
     }
 
-    bdlLayer.on('tileerror', () => {
-      bdlErrors++;
-      updateWmsDiag();
-    });
-
-    parcelsLayer.on('tileerror', () => {
-      parcelsErrors++;
-      updateWmsDiag();
-    });
+    bdlLayer.on('tileerror', () => { bdlErrors++; updateWmsDiag(); });
+    parcelsLayer.on('tileerror', () => { parcelsErrors++; updateWmsDiag(); });
 
     const zonesLayer = L.layerGroup().addTo(map);
     const findMarkers = L.layerGroup().addTo(map);
 
     function syncOverlayOrder() {
-      if (map.hasLayer(histLayer)) histLayer.bringToFront();
       if (map.hasLayer(lidarLayer)) lidarLayer.bringToFront();
       if (map.hasLayer(bdlLayer)) bdlLayer.bringToFront();
       if (map.hasLayer(parcelsLayer)) parcelsLayer.bringToFront();
@@ -520,20 +498,6 @@
     });
     document.getElementById('lidarToggle').addEventListener('change', e => {
       if (e.target.checked) lidarLayer.addTo(map); else map.removeLayer(lidarLayer);
-      syncOverlayOrder();
-    });
-    document.getElementById('histToggle').addEventListener('change', e => {
-      if (e.target.checked) histLayer.addTo(map); else map.removeLayer(histLayer);
-      syncOverlayOrder();
-    });
-    document.getElementById('histPresetSelect').addEventListener('change', e => {
-      const wasActive = map.hasLayer(histLayer);
-      if (wasActive) map.removeLayer(histLayer);
-      currentHistPreset = e.target.value;
-      histLayer = createHistLayer(currentHistPreset);
-      const val = parseFloat(document.getElementById('lidarOpacity').value);
-      histLayer.setOpacity(Math.min(1, Math.max(0.25, val + 0.1)));
-      if (wasActive) histLayer.addTo(map);
       syncOverlayOrder();
     });
     document.getElementById('bdlToggle').addEventListener('change', e => {
@@ -551,7 +515,6 @@
     document.getElementById('lidarOpacity').addEventListener('input', e => {
       const val = parseFloat(e.target.value);
       lidarLayer.setOpacity(val);
-      histLayer.setOpacity(Math.min(1, Math.max(0.2, val + 0.1)));
       bdlLayer.setOpacity(Math.min(1, val + 0.15));
       parcelsLayer.setOpacity(Math.min(1, val + 0.2));
     });
@@ -571,30 +534,99 @@
         .replace(/"/g, '&quot;');
     }
 
+    // Strefy zakazu + tryb wskazywania na mapie + alerty z cooldownem
     let restrictedZones = JSON.parse(localStorage.getItem('mh_zones') || '[]');
+    let pickingZone = false;
+    let lastZoneAlertId = null;
+    let lastZoneAlertAt = 0;
+    const ZONE_ALERT_COOLDOWN_MS = 30000;
+    const NEAR_ZONE_THRESHOLD_M = 250;
 
-    function checkRestrictedZones(lat, lng) {
-      if (!restrictedZones.length) return null;
+    const btnAddZone = document.getElementById('btnAddZone');
+    const zonePickBanner = document.getElementById('zonePickBanner');
+    const zoneSoundToggle = document.getElementById('zoneSoundToggle');
+
+    function setPickingZone(active) {
+      pickingZone = active;
+      btnAddZone.classList.toggle('picking', active);
+      zonePickBanner.classList.toggle('active', active);
+      document.getElementById('map').classList.toggle('pick-zone-cursor', active);
+    }
+
+    btnAddZone.addEventListener('click', () => {
+      setPickingZone(!pickingZone);
+    });
+    document.getElementById('btnCancelZonePick').addEventListener('click', () => {
+      setPickingZone(false);
+    });
+
+    map.on('click', (e) => {
+      if (!pickingZone) return;
+      setPickingZone(false);
+      addRestrictedZoneAt(e.latlng.lat, e.latlng.lng);
+    });
+
+    function playZoneBeep() {
+      if (!zoneSoundToggle || !zoneSoundToggle.checked) return;
+      try {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        const ctx = new AudioCtx();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.value = 880;
+        gain.gain.value = 0.08;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        setTimeout(() => { osc.stop(); ctx.close(); }, 220);
+      } catch {}
+    }
+
+    function triggerZoneAlert(zone) {
+      const now = Date.now();
+      const sameZoneTooSoon = lastZoneAlertId === zone.id && (now - lastZoneAlertAt) < ZONE_ALERT_COOLDOWN_MS;
+      if (sameZoneTooSoon) return;
+      lastZoneAlertId = zone.id;
+      lastZoneAlertAt = now;
+      try { if (navigator.vibrate) navigator.vibrate([250, 120, 250]); } catch {}
+      playZoneBeep();
+    }
+
+    function evaluateZones(lat, lng) {
+      if (!restrictedZones.length) return { inside: null, nearest: null };
+      let inside = null;
+      let nearest = null;
+
       for (const z of restrictedZones) {
-        const dist = calcDist({ lat, lng }, { lat: z.lat, lng: z.lng });
-        if (dist <= (z.radius || 150)) {
-          return { zone: z, dist: Math.round(dist) };
+        const radius = z.radius || 150;
+        const centerDist = calcDist({ lat, lng }, { lat: z.lat, lng: z.lng });
+        const edgeDist = Math.max(0, centerDist - radius);
+
+        if (centerDist <= radius && (!inside || centerDist < inside.centerDist)) {
+          inside = { zone: z, centerDist: Math.round(centerDist), radius };
+        }
+        if (!nearest || edgeDist < nearest.edgeDist) {
+          nearest = { zone: z, edgeDist: Math.round(edgeDist), radius };
         }
       }
-      return null;
+      return { inside, nearest };
     }
 
     function saveZones() {
       localStorage.setItem('mh_zones', JSON.stringify(restrictedZones));
       renderZones();
       updateBackupStats();
+      if (lastPos) updatePosition(lastPos.lat, lastPos.lng, lastPos.acc, { centerMap: false });
     }
 
     function renderZones() {
       zonesLayer.clearLayers();
       restrictedZones.forEach(z => {
+        const radius = z.radius || 150;
         const circle = L.circle([z.lat, z.lng], {
-          radius: z.radius || 150,
+          radius,
           color: '#d9534f',
           fillColor: '#d9534f',
           fillOpacity: 0.22,
@@ -603,16 +635,25 @@
         }).bindPopup(`
           <div class="find-popup">
             <strong>⛔ ${escapeHtml(z.name || 'Strefa zakazu')}</strong><br>
-            <span style="color:var(--muted);">Promień: ${z.radius || 150} m</span>
+            <span style="color:var(--muted);">Promień: ${radius} m</span>
             ${z.note ? `<div>${escapeHtml(z.note)}</div>` : ''}
-            <div style="margin-top:6px;">
-              <button class="btn btn-danger" style="padding:4px 8px;font-size:11px;" onclick="deleteZone(${z.id})">Usuń strefę</button>
+            <div class="zone-popup-actions">
+              <button class="btn" style="padding:4px 8px;font-size:11px;" onclick="resizeZone(${z.id}, -50)">-50m</button>
+              <button class="btn" style="padding:4px 8px;font-size:11px;" onclick="resizeZone(${z.id}, 50)">+50m</button>
+              <button class="btn btn-danger" style="padding:4px 8px;font-size:11px;" onclick="deleteZone(${z.id})">Usuń</button>
             </div>
           </div>
         `);
         circle.addTo(zonesLayer);
       });
       syncOverlayOrder();
+    }
+
+    function resizeZone(id, delta) {
+      const target = restrictedZones.find(z => z.id === id);
+      if (!target) return;
+      target.radius = Math.max(30, (target.radius || 150) + delta);
+      saveZones();
     }
 
     function deleteZone(id) {
@@ -625,7 +666,7 @@
       if (name === null) return;
       const radiusInput = prompt('Promień ostrzegawczy w metrach:', '150');
       if (radiusInput === null) return;
-      const radius = Math.max(20, parseInt(radiusInput, 10) || 150);
+      const radius = Math.max(30, parseInt(radiusInput, 10) || 150);
       const note = prompt('Notatka (opcjonalnie):', '') || '';
 
       restrictedZones.unshift({
@@ -640,12 +681,6 @@
       map.setView([lat, lng], Math.max(map.getZoom(), 14));
     }
 
-    document.getElementById('btnAddZone').addEventListener('click', () => {
-      const lat = lastPos ? lastPos.lat : map.getCenter().lat;
-      const lng = lastPos ? lastPos.lng : map.getCenter().lng;
-      addRestrictedZoneAt(lat, lng);
-    });
-
     renderZones();
 
     let lastPos = null;
@@ -656,10 +691,15 @@
 
     function updatePosition(lat, lng, acc, { centerMap = false, zoom = 15 } = {}) {
       lastPos = { lat, lng, acc: Math.round(acc || 0) };
-      const hit = checkRestrictedZones(lat, lng);
-      if (hit) {
-        gpsBadge.textContent = `⛔ STREFA: ${hit.zone.name}`;
+      const { inside, nearest } = evaluateZones(lat, lng);
+
+      if (inside) {
+        gpsBadge.textContent = `⛔ W STREFIE: ${inside.zone.name}`;
         gpsBadge.className = 'badge offline';
+        triggerZoneAlert(inside.zone);
+      } else if (nearest && nearest.edgeDist <= NEAR_ZONE_THRESHOLD_M) {
+        gpsBadge.textContent = `⚠️ ${nearest.edgeDist}m do: ${nearest.zone.name}`;
+        gpsBadge.className = 'badge warn';
       } else {
         gpsBadge.textContent = `GPS: ±${lastPos.acc}m`;
         gpsBadge.className = 'badge active';
